@@ -5,11 +5,16 @@
 // Structure (datapath + controller, see the team notes):
 //   1. DECODER   : slices pcpi_insn into fields (wires only) and decides which Xtc
 //                  instruction it is and whether the encoding is legal (rules R1-R28).
-//   2. CONTROL   : Moore FSM. IDLE -> RESP -> IDLE. All PCPI outputs come from flip-flops.
-//   3. DATAPATH  : 16 x 128-bit vector register file (flip-flops) + per-instruction logic.
+//   2. CONTROL   : Moore FSM. IDLE -> (MEM) -> RESP -> IDLE. PCPI outputs come from flip-flops.
+//   3. DATAPATH  : 16 x 128-bit vector register file (flip-flops), the maths units, the
+//                  DTCM port-B interface.
 //
-// Implemented so far (Step 1): XBC.W, XMV.X. Every other encoding is not answered, so
-// PicoRV32 times out after 16 cycles and raises the illegal-instruction trap.
+// Implemented so far:
+//   Step 1: XBC.W, XMV.X
+//   Step 2: XLD, XST                       (memory, DTCM port B)
+//   Step 3: XADD.B, XMAX, XSUM, XEXP       (single-cycle maths units)
+// Every other encoding is not answered, so PicoRV32 times out after 16 cycles and raises
+// the illegal-instruction trap.
 //
 // ---------------------------------------------------------------------------
 // PCPI handshake (summary of the template header)
@@ -97,25 +102,35 @@ module xtc_coproc (
   //     impl = the subset built so far. Once all 12 exist, impl == legal.
   wire legal = is_xld | is_xbc | is_xmac4 | is_xadd | is_xrq | is_xexp
              | is_xst | is_xmv | is_xmax | is_xsum | is_xrcp | is_xisqrt;
-  wire impl  = is_xbc | is_xmv;                                   // Step 1
+  wire impl  = is_xbc | is_xmv                                    // Step 1
+             | is_xld | is_xst                                    // Step 2
+             | is_xadd | is_xmax | is_xsum | is_xexp;             // Step 3
+
+  // 1e. Groups used by the control and the datapath.
+  wire wr_vec1 = is_xbc | is_xadd | is_xexp;   // write vd in the accept cycle
+  wire wr_vec  = wr_vec1 | is_xld;             // all vector writers (trace)
+  wire wr_sc   = is_xmv | is_xmax | is_xsum;   // scalar result (pcpi_wr)
 
   // =========================================================================
   // 2. CONTROL FSM (Moore: outputs depend on the state only)
   // =========================================================================
   //   IDLE : waiting. On accept the datapath result is captured at the clock edge.
+  //   MEM  : XLD only. The DTCM read data arrives in this cycle; write it to vd.
   //   RESP : the answer cycle. ready = 1 for exactly this one cycle. pcpi_valid is still
   //          high here; RESP ignores it, so the same instruction is never started twice.
-  localparam IDLE = 1'b0;
-  localparam RESP = 1'b1;
+  localparam [1:0] IDLE = 2'd0,
+                   MEM  = 2'd1,
+                   RESP = 2'd3;
 
-  reg state, state_next;
+  reg  [1:0] state, state_next;
 
   wire accept = pcpi_valid && impl && (state == IDLE);
 
   always @(*) begin
     state_next = state;
     case (state)
-      IDLE:    if (accept) state_next = RESP;
+      IDLE:    if (accept) state_next = is_xld ? MEM : RESP;
+      MEM:     state_next = RESP;            // read data is in this cycle
       RESP:    state_next = IDLE;            // always: valid drops at this edge
       default: state_next = IDLE;
     endcase
@@ -134,23 +149,42 @@ module xtc_coproc (
   //     always writes a register before reading it, ISA_SPEC section 1). Saves area.
   reg [127:0] vreg [0:15];
 
-  // Read port: 16:1 MUX selected by vs.
-  wire [127:0] vs_data = vreg[vs];
+  // Read ports (each is a 16:1 MUX of 128-bit words).
+  wire [127:0] rd_a    = vreg[rs1_f[3:0]];        // vs1 (XADD.B)
+  wire [127:0] rd_b    = vreg[rs2_f[3:0]];        // vs2 (XADD.B)
+  wire [127:0] vs_data = vreg[vs];                // vs  (XST, XMV.X, XMAX, XSUM, XEXP)
 
-  // 3b. Per-instruction results (combinational)
+  // 3b. Maths units (combinational, see their files).
+  wire [127:0] add_out, exp_out;
+  wire [31:0]  max_out, sum_out;
+  xadd_b u_xadd (.a(rd_a), .b(rd_b), .out(add_out));
+  xexp   u_xexp (.v(vs_data), .m(pcpi_rs1), .out(exp_out));
+  xmax   u_xmax (.v(vs_data), .s(pcpi_rs1), .out(max_out));
+  xsum   u_xsum (.v(vs_data), .s(pcpi_rs1), .out(sum_out));
+
   wire [127:0] xbc_data = {4{pcpi_rs1}};          // XBC.W: fan-out of x[rs1] to all 4 words
   wire [31:0]  xmv_word = vs_data[32*k +: 32];    // XMV.X: word k of v[vs] (4:1 MUX)
 
-  // 3c. Write port: one register gets the load enable (4-to-16 decoder on vreg_widx).
-  wire         vreg_we    = accept && is_xbc;     // later: OR of all vector-writing instructions
-  wire [3:0]   vreg_widx  = vd;
-  wire [127:0] vreg_wdata = xbc_data;             // later: result MUX on the decoded instruction
+  // 3c. Result MUXes. The is_x* selects are one-hot (only one is 1), so each result is
+  //     ANDed with its select and all are ORed: same as a MUX, no encoder needed.
+  wire [127:0] vec_res = ({128{is_xbc }} & xbc_data)
+                       | ({128{is_xadd}} & add_out)
+                       | ({128{is_xexp}} & exp_out);
+  wire [31:0]  sc_res  = ({32{is_xmv }} & xmv_word)
+                       | ({32{is_xmax}} & max_out)
+                       | ({32{is_xsum}} & sum_out);
+
+  // 3d. Write port: one register gets the load enable (4-to-16 decoder on vd).
+  //     accept cycle : single-cycle vector results
+  //     MEM state    : XLD data from the DTCM (pcpi_insn is still held, so vd is valid)
+  wire         vreg_we    = (accept && wr_vec1) || (state == MEM);
+  wire [127:0] vreg_wdata = (state == MEM) ? dtcm_b_rdata : vec_res;
 
   always @(posedge clk) begin
-    if (vreg_we) vreg[vreg_widx] <= vreg_wdata;
+    if (vreg_we) vreg[vd] <= vreg_wdata;
   end
 
-  // 3d. Result flip-flops: captured on accept, shown to the CPU in RESP.
+  // 3e. Result flip-flops: captured on accept, shown to the CPU in RESP.
   reg [31:0] rd_q;      // scalar result           -> pcpi_rd
   reg        wr_q;      // has a scalar result     -> pcpi_wr
   reg        tr_q;      // wrote a vector register -> trace_vd_valid
@@ -158,12 +192,23 @@ module xtc_coproc (
 
   always @(posedge clk) begin
     if (accept) begin
-      rd_q     <= xmv_word;
-      wr_q     <= is_xmv;
-      tr_q     <= vreg_we;
-      tr_idx_q <= vreg_widx;
+      rd_q     <= sc_res;
+      wr_q     <= wr_sc;
+      tr_q     <= wr_vec;
+      tr_idx_q <= vd;
     end
   end
+
+  // 3f. DTCM port B. The request is driven in the accept cycle itself (saves a cycle);
+  //     the RAM samples it at the end of that cycle.
+  //     XLD: read, data in the next cycle (MEM).
+  //     XST: write, done at that same edge, i.e. BEFORE ready, so a following LW sees the
+  //          new data (load/store ordering test).
+  assign dtcm_b_req   = accept && (is_xld || is_xst);
+  assign dtcm_b_we    = accept && is_xst;
+  assign dtcm_b_addr  = (pcpi_rs1 + pcpi_rs2) & 32'hFFFF_FFF0;   // row aligned
+  assign dtcm_b_wdata = vs_data;                                 // XST's vs
+  assign dtcm_b_wmask = 16'hFFFF;                                // all 16 bytes
 
   // =========================================================================
   // 4. OUTPUTS
@@ -173,22 +218,14 @@ module xtc_coproc (
   assign pcpi_rd    = rd_q;
   assign pcpi_wait  = 1'b0;                       // Step 6: XRCP / XISQRT
 
-  // Trace: the register was written at the accept edge, so in RESP vreg already holds
+  // Trace: the register was written at an earlier edge, so in RESP vreg already holds
   // the new (architectural) value. This extra read port exists in simulation only.
   assign trace_vd_valid = pcpi_ready && tr_q;
   assign trace_vd_idx   = tr_idx_q;
   assign trace_vd_data  = vreg[tr_idx_q];
 
-  // DTCM port B: unused until Step 2 (XLD / XST).
-  assign dtcm_b_req   = 1'b0;
-  assign dtcm_b_we    = 1'b0;
-  assign dtcm_b_addr  = 32'h0;
-  assign dtcm_b_wdata = 128'h0;
-  assign dtcm_b_wmask = 16'h0;
-
-  // Inputs and decode signals not used yet (later steps).
+  // Decode signals not used yet (later steps).
   /* verilator lint_off UNUSEDSIGNAL */
-  wire unused = &{1'b0, pcpi_rs2, dtcm_b_rdata, legal, is_xld, is_xmac4,
-                  is_xadd, is_xrq, is_xexp, is_xst, is_xmax, is_xsum, is_xrcp, is_xisqrt};
+  wire unused = &{1'b0, legal, is_xmac4, is_xrq, is_xrcp, is_xisqrt};
   /* verilator lint_on UNUSEDSIGNAL */
 endmodule
