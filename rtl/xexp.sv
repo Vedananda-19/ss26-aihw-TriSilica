@@ -1,16 +1,10 @@
-// XEXP: exponential lookup for softmax, 16 lanes.  (combinational)
-//   d = s32(m) - v.b[i]                (exact: needs 33 bits)
-//   out.b[i] = EXP_LUT[clamp(d, 0, 255)]   (UNSIGNED byte 0..255)
-//
-// EXP_LUT[d] = round(255 * exp(-d/16)), frozen in ISA_SPEC section 6. Entries 100..255 are 0.
-// Hardware: 16 x (33-bit subtractor + clamp + 256-entry ROM). The ROM is only a big
-// combinational case statement; synthesis turns it into gates.
+// XEXP: out.b[i] = EXP_LUT[clamp(m - v.b[i], 0, 255)], unsigned bytes
 module xexp (
   input  wire [127:0] v,
-  input  wire [31:0]  m,       // normally the row maximum from XMAX
+  input  wire [31:0]  m,
   output reg  [127:0] out
 );
-  // ---- the frozen table (ISA_SPEC section 6) ----
+  // EXP_LUT (ISA_SPEC 6)
   function [7:0] exp_lut;
     input [7:0] d;
     begin
@@ -38,20 +32,20 @@ module xexp (
         8'd80: exp_lut = 8'd2;   8'd81: exp_lut = 8'd2;   8'd82: exp_lut = 8'd2;
         8'd83, 8'd84, 8'd85, 8'd86, 8'd87, 8'd88, 8'd89, 8'd90, 8'd91,
         8'd92, 8'd93, 8'd94, 8'd95, 8'd96, 8'd97, 8'd98, 8'd99:   exp_lut = 8'd1;
-        default: exp_lut = 8'd0;          // 100..255
+        default: exp_lut = 8'd0;
       endcase
     end
   endfunction
 
   integer i;
-  reg signed [32:0] d;        // 33 bits: m (-2^31..2^31-1) minus a byte (-128..127)
+  reg signed [32:0] d;        // 33 bits: no overflow
   reg        [7:0]  idx;
 
   always @(*) begin
     for (i = 0; i < 16; i = i + 1) begin
-      d = {m[31], m} - {{25{v[8*i+7]}}, v[8*i +: 8]};   // both sign-extended to 33 bits
-      if      (d < 33'sd0)   idx = 8'd0;                 // clamp low
-      else if (d > 33'sd255) idx = 8'd255;               // clamp high
+      d = {m[31], m} - {{25{v[8*i+7]}}, v[8*i +: 8]};
+      if      (d < 33'sd0)   idx = 8'd0;
+      else if (d > 33'sd255) idx = 8'd255;
       else                   idx = d[7:0];
       out[8*i +: 8] = exp_lut(idx);
     end

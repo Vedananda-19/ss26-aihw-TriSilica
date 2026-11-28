@@ -14,14 +14,18 @@ KERNELS := $(wildcard kernels/*.c)
 HEADERS := $(wildcard *.h kernels/*.h)
 MODEL   := crt0.S model.c $(KERNELS)
 
+# rebuild when DEFINES change (feature switches)
+STAMP   := bin/.defines
+$(shell mkdir -p bin; echo '$(DEFINES)' | cmp -s - $(STAMP) || echo '$(DEFINES)' > $(STAMP))
+
 .PHONY: all clean
 all: bin/tiny_gpt.elf bin/baseline_sw.elf
 
-bin/tiny_gpt.elf: $(MODEL) $(HEADERS) link.ld
+bin/tiny_gpt.elf: $(MODEL) $(HEADERS) link.ld $(STAMP)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -DUSE_XTC=1 $(LDFLAGS) -o $@ $(MODEL) $(LIBS)
 
-bin/baseline_sw.elf: $(MODEL) $(HEADERS) link.ld
+bin/baseline_sw.elf: $(MODEL) $(HEADERS) link.ld $(STAMP)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -DUSE_XTC=0 $(LDFLAGS) -o $@ $(MODEL) $(LIBS)
 

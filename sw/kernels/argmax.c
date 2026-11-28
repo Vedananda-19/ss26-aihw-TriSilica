@@ -14,6 +14,17 @@ int k_head_argmax(const int8_t *x, const int8_t *head_w) {
     prof(PROF_OTHER);
     return best;
 }
+#elif XE_ON
+#include "xe.h"
+// ENGINE, ARGMAX mode
+int k_head_argmax(const int8_t *x, const int8_t *head_w) {
+    prof(PROF_MATVEC);
+    xe_load_x(x, D_MODEL / 16);
+    XE_CFG(head_w, D_MODEL);
+    int best = (int)XE_GO(0, XE_SHAPE(64, D_MODEL / 16, 0) | XE_AMAX);
+    prof(PROF_OTHER);
+    return best;
+}
 #else
 #include "xtc_util.h"
 int k_head_argmax(const int8_t *x, const int8_t *head_w) {

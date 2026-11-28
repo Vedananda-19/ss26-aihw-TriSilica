@@ -22,6 +22,31 @@ void k_softmax(const int8_t *s, int t, const uint8_t *exp_lut, int8_t *p) {
     }
     prof(PROF_OTHER);
 }
+#elif XSMX_ON
+#include "xe.h"
+// SOFTMAX: V0..V3 scores, V4..V7 exp (XEXPM), XPROB -> p
+void k_softmax(const int8_t *s, int t, const uint8_t *exp_lut, int8_t *p) {
+    (void)exp_lut;
+    prof(PROF_SOFTMAX);
+    int nc = t / 16 + 1;
+    int nl = t - 16 * (nc - 1) + 1;        // valid lanes, last chunk
+    int32_t m = -128;
+    XLD(V0, s, 0);                m = XMAX(V0, m);
+    if (nc > 1) { XLD(V1, s, 16); m = XMAX(V1, m); }
+    if (nc > 2) { XLD(V2, s, 32); m = XMAX(V2, m); }
+    if (nc > 3) { XLD(V3, s, 48); m = XMAX(V3, m); }
+    uint32_t sum;
+    XEXPM(V4, V0, m, nc > 1 ? 16 : nl);                 sum = XSUM(V4, 0);
+    if (nc > 1) { XEXPM(V5, V1, m, nc > 2 ? 16 : nl);  sum = XSUM(V5, sum); }
+    if (nc > 2) { XEXPM(V6, V2, m, nc > 3 ? 16 : nl);  sum = XSUM(V6, sum); }
+    if (nc > 3) { XEXPM(V7, V3, m, nl);                sum = XSUM(V7, sum); }
+    uint32_t r = XRCP(sum);
+    XPROB(V0, V4, r);                XST(V0, p, 0);
+    if (nc > 1) { XPROB(V1, V5, r);  XST(V1, p, 16); }
+    if (nc > 2) { XPROB(V2, V6, r);  XST(V2, p, 32); }
+    if (nc > 3) { XPROB(V3, V7, r);  XST(V3, p, 48); }
+    prof(PROF_OTHER);
+}
 #else
 #include "xtc_util.h"
 void k_softmax(const int8_t *s, int t, const uint8_t *exp_lut, int8_t *p) {

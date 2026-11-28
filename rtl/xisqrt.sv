@@ -1,17 +1,4 @@
-// XISQRT: unsigned integer square root, floor(sqrt(x)).  (sequential)
-//
-// Algorithm: digit-by-digit ("pencil-and-paper") square root, ONE result bit per cycle.
-// It looks at the input two bits at a time, so 32 input bits -> 16 result bits -> 16 cycles.
-//   bit = 2^30
-//   repeat 16 times:
-//     if op >= res + bit { op -= res + bit; res = (res >> 1) + bit } else { res >>= 1 }
-//     bit >>= 2
-//   result = res
-// 16 cycles + the shell's accept and response cycles is more than the 16-cycle timeout,
-// so the shell holds pcpi_wait while busy.
-//
-// Interface: same start/done handshake as xrcp.
-// Hardware: 33-bit adder + comparator + subtractor, three registers, a 5-bit counter.
+// XISQRT: y = floor(sqrt(x)). Digit-by-digit, 1 result bit/cycle, 16 cycles.
 module xisqrt (
   input  wire        clk,
   input  wire        rst_n,
@@ -22,9 +9,9 @@ module xisqrt (
 );
   reg        busy;
   reg [4:0]  cnt;
-  reg [32:0] op;      // remaining value
-  reg [32:0] res;     // result being built (scaled)
-  reg [32:0] bitv;    // current power of four
+  reg [32:0] op;      // remainder
+  reg [32:0] res;     // result
+  reg [32:0] bitv;    // power of four
 
   wire [32:0] trial   = res + bitv;
   wire        ge      = (op >= trial);
@@ -42,7 +29,7 @@ module xisqrt (
         cnt  <= 5'd16;
         op   <= {1'b0, x};
         res  <= 33'd0;
-        bitv <= 33'h0_4000_0000;                  // 2^30
+        bitv <= 33'h0_4000_0000;
       end else if (busy) begin
         op   <= op_nxt;
         res  <= res_nxt;

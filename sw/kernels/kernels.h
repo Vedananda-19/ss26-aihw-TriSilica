@@ -5,6 +5,18 @@
 #pragma once
 #include <stdint.h>
 
+// Phase 2 switches (FEATURES.md)
+#if defined(USE_XTC) && USE_XTC && !defined(XTC_NO_ENGINE)
+#define XE_ON 1
+#else
+#define XE_ON 0
+#endif
+#if defined(USE_XTC) && USE_XTC && !defined(XTC_NO_SOFTMAX)
+#define XSMX_ON 1
+#else
+#define XSMX_ON 0
+#endif
+
 #define D_MODEL 64
 #define D_HEAD  16
 #define N_HEADS 4

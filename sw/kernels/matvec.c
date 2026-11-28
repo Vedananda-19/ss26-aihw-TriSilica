@@ -22,6 +22,14 @@ void k_matvec(const int8_t *x, int n_in, const int8_t *w, int n_out,
 }
 #else
 #include "xtc_util.h"
+#if XE_ON
+#include "xe.h"
+// ENGINE: one XE.GO per matvec
+void matvec_xtc(const int8_t *x, int n_in, const int8_t *w, int n_out,
+                const rq_t *rq, uint32_t r, int relu, int8_t *y) {
+    xe_matvec(x, n_in, w, n_out, rq, r, relu ? XE_RELU : 0, y);
+}
+#else
 // One token. V0 = 16 inputs, V4..V7 = the same 16 inputs of 4 weight rows,
 // V1 = 4 accumulators, V2 = 16 output bytes being assembled.
 void matvec_xtc(const int8_t *x, int n_in, const int8_t *w, int n_out,
@@ -37,6 +45,7 @@ void matvec_xtc(const int8_t *x, int n_in, const int8_t *w, int n_out,
         if (g % 4 == 3) XST(V2, y, 4 * g - 12);
     }
 }
+#endif
 
 void k_matvec(const int8_t *x, int n_in, const int8_t *w, int n_out,
               const rq_t *rq, uint32_t r, int relu, int8_t *y) {

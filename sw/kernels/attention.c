@@ -18,6 +18,28 @@ void k_attn_pv(const int8_t *p, const int8_t *vt_h, int t, const att_t *a, int8_
         out_h[d] = requant(dot_i8(p, vt_h + CTX * d, t + 1), a->m_pv, a->s_pv);
     prof(PROF_OTHER);
 }
+#elif XE_ON
+#include "xe.h"
+// ENGINE: K rows (stride 64) . q_h, const requant, -128 pad
+void k_attn_scores(const int8_t *q_h, const int8_t *kc_h, int t, const att_t *a, int8_t *s) {
+    prof(PROF_ATTENTION);
+    XLD(V0, q_h, 0);
+    XE_CFG(kc_h, CTX);
+    XE_Q(a->m_att, a->s_att);
+    (void)XE_GO(s, XE_SHAPE(t + 1, 1, 0) | XE_RQC | XE_PAD);
+    prof(PROF_OTHER);
+}
+
+// ENGINE: p . V^T rows, const requant
+void k_attn_pv(const int8_t *p, const int8_t *vt_h, int t, const att_t *a, int8_t *out_h) {
+    prof(PROF_ATTENTION);
+    int n_chunk = t / 16 + 1;
+    xe_load_x(p, n_chunk);
+    XE_CFG(vt_h, CTX);
+    XE_Q(a->m_pv, a->s_pv);
+    (void)XE_GO(out_h, XE_SHAPE(D_HEAD, n_chunk, 0) | XE_RQC);
+    prof(PROF_OTHER);
+}
 #else
 #include "xtc_util.h"
 // Scores for positions 0..t, 4 at a time: V0 = q_h, V4..V7 = 4 K rows, V1 = 4 dots,
