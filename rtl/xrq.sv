@@ -1,5 +1,5 @@
 // XRQ: out.b[4k+i] = sat8((v.w[i]*m + rnd) >>> sh), opt. ReLU; other bytes = old
-// (single cycle, PIPE off). 65 bits: x*m + rnd can reach 2^63.
+// (single cycle, optimization 1 off). 65 bits: x*m + rnd can reach 2^63.
 module xrq (
   input  wire [127:0] v,
   input  wire [127:0] old,

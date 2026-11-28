@@ -16,7 +16,7 @@ int k_head_argmax(const int8_t *x, const int8_t *head_w) {
 }
 #elif XE_ON
 #include "xe.h"
-// ENGINE, ARGMAX mode
+// engine, ARGMAX mode
 int k_head_argmax(const int8_t *x, const int8_t *head_w) {
     prof(PROF_MATVEC);
     xe_load_x(x, D_MODEL / 16);

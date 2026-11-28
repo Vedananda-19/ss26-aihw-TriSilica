@@ -1,5 +1,5 @@
 /* verilator lint_off DECLFILENAME */
-// Softmax helpers (feature SOFTMAX, CUSTOM-3 0x7B)
+// Softmax helpers (optimization 3, CUSTOM-3 0x7B)
 //   XEXPM vd, vs, rs1, rs2 : vd.b[i] = i < rs2 ? EXP_LUT[clamp(rs1 - vs.b[i])] : 0
 //   XPROB vd, vs, rs1      : vd.b[i] = min(127, (u8(vs.b[i]) * rs1 + 2^23) >> 24), uint32 wrap
 // xprob4 = 4 lanes; the shell runs it 4 times.

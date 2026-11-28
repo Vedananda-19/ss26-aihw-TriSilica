@@ -1,4 +1,4 @@
-// XMAC4: out.w[j] = acc.w[j] + dot16(a, w_j), j = 0..3 (single cycle, PIPE off)
+// XMAC4: out.w[j] = acc.w[j] + dot16(a, w_j), j = 0..3 (single cycle, optimization 1 off)
 module xmac4 (
   input  wire [127:0] acc,
   input  wire [127:0] a,

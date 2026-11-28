@@ -1,4 +1,4 @@
-// XE: streaming matrix-vector engine (feature ENGINE, CUSTOM-2 0x5B)
+// XE: streaming matrix-vector engine (optimization 2, CUSTOM-2 0x5B)
 //   y[o] = requant( sum_k dot16(v[xb+k], DTCM16[w + o*row_stride + 16k]) ),  o < n_out
 // One 16-byte weight row per cycle from DTCM port B; the CPU waits (pcpi_wait).
 //   table mode (RQC=0): M, S from rq_t {m, s} per 4 outputs at q; r != 0 -> M = (m*r) >> 31

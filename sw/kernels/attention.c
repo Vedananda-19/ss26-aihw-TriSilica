@@ -20,7 +20,7 @@ void k_attn_pv(const int8_t *p, const int8_t *vt_h, int t, const att_t *a, int8_
 }
 #elif XE_ON
 #include "xe.h"
-// ENGINE: K rows (stride 64) . q_h, const requant, -128 pad
+// engine: K rows (stride 64) . q_h, const requant, -128 pad
 void k_attn_scores(const int8_t *q_h, const int8_t *kc_h, int t, const att_t *a, int8_t *s) {
     prof(PROF_ATTENTION);
     XLD(V0, q_h, 0);
@@ -30,7 +30,7 @@ void k_attn_scores(const int8_t *q_h, const int8_t *kc_h, int t, const att_t *a,
     prof(PROF_OTHER);
 }
 
-// ENGINE: p . V^T rows, const requant
+// engine: p . V^T rows, const requant
 void k_attn_pv(const int8_t *p, const int8_t *vt_h, int t, const att_t *a, int8_t *out_h) {
     prof(PROF_ATTENTION);
     int n_chunk = t / 16 + 1;

@@ -1,4 +1,4 @@
-// Xtc coprocessor (PCPI). Phase 2 features: PIPE, ENGINE, SOFTMAX (see FEATURES.md).
+// Xtc coprocessor (PCPI). Phase 2 optimizations 1-4: see FEATURES.md.
 //
 // ---------------------------------------------------------------------------
 // PCPI handshake (PicoRV32 "Pico Co-Processor Interface")
@@ -62,14 +62,25 @@ module xtc_coproc (
   output wire [127:0]  trace_vd_data
 );
 
+  // buffer points (optimization 4): a gate after high-fanout flops so synthesis can buffer them
+`ifndef XTC_NO_OPT4
+  wire        bufen = rst_n;
+`else
+  wire        bufen = 1'b1;
+`endif
+  wire [31:0] insn  = pcpi_insn & {32{bufen}};
+  wire [31:0] rs1v  = pcpi_rs1  & {32{bufen}};
+  wire [31:0] rs2v  = pcpi_rs2  & {32{bufen}};
+  wire        valid = pcpi_valid & bufen;
+
   // fields
-  wire [6:0] opcode = pcpi_insn[6:0];
-  wire [4:0] rd     = pcpi_insn[11:7];
-  wire [3:0] vd     = pcpi_insn[10:7];
-  wire [2:0] funct3 = pcpi_insn[14:12];
-  wire [4:0] rs1_f  = pcpi_insn[19:15];
-  wire [4:0] rs2_f  = pcpi_insn[24:20];
-  wire [6:0] funct7 = pcpi_insn[31:25];
+  wire [6:0] opcode = insn[6:0];
+  wire [4:0] rd     = insn[11:7];
+  wire [3:0] vd     = insn[10:7];
+  wire [2:0] funct3 = insn[14:12];
+  wire [4:0] rs1_f  = insn[19:15];
+  wire [4:0] rs2_f  = insn[24:20];
+  wire [6:0] funct7 = insn[31:25];
   wire [3:0] vs     = funct7[3:0];
   wire [1:0] k      = funct7[5:4];
   wire       r_flag = funct7[6];
@@ -96,7 +107,7 @@ module xtc_coproc (
   wire is_xrcp   = is_c1 && funct3 == 3'd4 && funct7 == 7'd0 && rs2_f == 5'd0;
   wire is_xisqrt = is_c1 && funct3 == 3'd5 && funct7 == 7'd0 && rs2_f == 5'd0;
 
-`ifndef XTC_NO_ENGINE
+`ifndef XTC_NO_OPT2
   wire is_xecfg  = is_c2 && funct3 == 3'd0 && funct7 == 7'd0 && rd == 5'd0;
   wire is_xeq    = is_c2 && funct3 == 3'd1 && funct7 == 7'd0 && rd == 5'd0;
   wire is_xego   = is_c2 && funct3 == 3'd2 && funct7 == 7'd0;
@@ -104,14 +115,14 @@ module xtc_coproc (
   wire is_xecfg  = 1'b0, is_xeq = 1'b0, is_xego = 1'b0;
   wire unused_c2 = is_c2;
 `endif
-`ifndef XTC_NO_SOFTMAX
+`ifndef XTC_NO_OPT3
   wire is_xexpm  = is_c3 && funct3 == 3'd0 && vd_ok && funct7[6:4] == 3'd0;
   wire is_xprob  = is_c3 && funct3 == 3'd1 && vd_ok && funct7[6:4] == 3'd0 && rs2_f == 5'd0;
 `else
   wire is_xexpm  = 1'b0, is_xprob = 1'b0;
   wire unused_c3 = is_c3;
 `endif
-`ifndef XTC_NO_PIPE
+`ifndef XTC_NO_OPT1
   wire pipe_on = 1'b1;
 `else
   wire pipe_on = 1'b0;
@@ -131,7 +142,7 @@ module xtc_coproc (
   localparam [2:0] IDLE = 3'd0, MEM = 3'd1, ITER = 3'd2, RESP = 3'd3,
                    EXEC = 3'd4, ENG = 3'd5;
   reg  [2:0] state, state_next;
-  wire       accept = pcpi_valid && legal && (state == IDLE);
+  wire       accept = valid && legal && (state == IDLE);
   wire       it_done, exec_done, eng_done;
 
   always @(*) begin
@@ -156,6 +167,7 @@ module xtc_coproc (
     if (!rst_n) state <= IDLE;
     else        state <= state_next;
   end
+  wire [2:0] st = state & {3{bufen}};
 
   reg [127:0] vreg [0:15];
 
@@ -166,17 +178,17 @@ module xtc_coproc (
     if (accept) begin
       xop <= is_xmac4 ? 2'd0 : is_xrq ? 2'd1 : 2'd2;
       cnt <= 3'd0;
-    end else if (state == EXEC && cnt != 3'd4)
+    end else if (st == EXEC && cnt != 3'd4)
       cnt <= cnt + 3'd1;
   end
-  wire       feed = (state == EXEC) && (cnt != 3'd4);
-  wire [1:0] cn   = cnt[1:0];
+  wire       feed = (st == EXEC) && (cnt != 3'd4);
+  wire [1:0] cn   = cnt[1:0] & {2{bufen}};
 
   // read ports
-  wire         eng_on = (state == ENG);
+  wire         eng_on = (st == ENG);
   wire [3:0]   eng_xidx;
   wire [3:0]   a_idx  = eng_on ? eng_xidx : rs1_f[3:0];
-  wire [3:0]   b_idx  = (state == EXEC) ? {rs2_f[3:2], cn} : rs2_f[3:0];
+  wire [3:0]   b_idx  = (st == EXEC) ? {rs2_f[3:2], cn} : rs2_f[3:0];
   wire [127:0] rd_vd   = vreg[vd];
   wire [127:0] rd_a    = vreg[a_idx];
   wire [127:0] rd_b    = vreg[b_idx];
@@ -186,46 +198,46 @@ module xtc_coproc (
   wire [127:0] add_out, exp_out;
   wire [31:0]  max_out, sum_out;
   xadd_b u_xadd (.a(rd_a), .b(rd_b), .out(add_out));
-  xexp   u_xexp (.v(vs_data), .m(pcpi_rs1), .out(exp_out));
-  xmax   u_xmax (.v(vs_data), .s(pcpi_rs1), .out(max_out));
-  xsum   u_xsum (.v(vs_data), .s(pcpi_rs1), .out(sum_out));
+  xexp   u_xexp (.v(vs_data), .m(rs1v), .out(exp_out));
+  xmax   u_xmax (.v(vs_data), .s(rs1v), .out(max_out));
+  xsum   u_xsum (.v(vs_data), .s(rs1v), .out(sum_out));
 
   // XEXPM: lanes >= rs2 are 0
   reg [127:0] expm_out;
   integer li;
   always @(*) begin
     for (li = 0; li < 16; li = li + 1)
-      expm_out[8*li +: 8] = (pcpi_rs2 > li) ? exp_out[8*li +: 8] : 8'd0;
+      expm_out[8*li +: 8] = (rs2v > li) ? exp_out[8*li +: 8] : 8'd0;
   end
 
-  wire [127:0] xbc_data = {4{pcpi_rs1}};
+  wire [127:0] xbc_data = {4{rs1v}};
   wire [31:0]  xmv_word = vs_data[32*k +: 32];
 
-  // Phase-1 single-cycle XMAC4 / XRQ (PIPE off)
+  // single-cycle XMAC4 / XRQ (optimization 1 off)
   wire [127:0] mac1_out, rq1_out;
-`ifdef XTC_NO_PIPE
+`ifdef XTC_NO_OPT1
   wire [127:0] rd_w1 = vreg[{rs2_f[3:2], 2'd1}];
   wire [127:0] rd_w2 = vreg[{rs2_f[3:2], 2'd2}];
   wire [127:0] rd_w3 = vreg[{rs2_f[3:2], 2'd3}];
   xmac4 u_xmac4 (.acc(rd_vd), .a(rd_a), .w0(rd_b), .w1(rd_w1), .w2(rd_w2), .w3(rd_w3),
                  .out(mac1_out));
-  xrq   u_xrq1  (.v(vs_data), .old(rd_vd), .m(pcpi_rs1), .sh(pcpi_rs2[5:0]), .k(k),
+  xrq   u_xrq1  (.v(vs_data), .old(rd_vd), .m(rs1v), .sh(rs2v[5:0]), .k(k),
                  .relu(r_flag), .out(rq1_out));
 `else
   assign mac1_out = 128'd0;
   assign rq1_out  = 128'd0;
 `endif
 
-  // pipelined XMAC4 / XRQ (PIPE on)
+  // pipelined XMAC4 / XRQ (optimization 1)
   wire        dp_v;   wire [19:0] dp_dot;   wire [1:0] dp_j;
   wire        rp_v;   wire [7:0]  rp_y;     wire [1:0] rp_i;
-`ifndef XTC_NO_PIPE
+`ifndef XTC_NO_OPT1
   dot16_pipe #(.TAGW(2)) u_mdot (
     .clk(clk), .rst_n(rst_n), .in_v(feed && xop == 2'd0), .a(rd_a), .b(rd_b),
     .tag(cn), .out_v(dp_v), .dot(dp_dot), .out_tag(dp_j));
   rq_pipe #(.TAGW(2)) u_rq (
     .clk(clk), .rst_n(rst_n), .in_v(feed && xop == 2'd1),
-    .x(vs_data[32*cn +: 32]), .m(pcpi_rs1), .s(pcpi_rs2[5:0]), .relu(r_flag),
+    .x(vs_data[32*cn +: 32]), .m(rs1v), .s(rs2v[5:0]), .relu(r_flag),
     .tag(cn), .out_v(rp_v), .y(rp_y), .out_tag(rp_i));
 `else
   assign dp_v = 1'b0;  assign dp_dot = 20'd0;  assign dp_j = 2'd0;
@@ -234,7 +246,7 @@ module xtc_coproc (
 
   // XPROB, 4 lanes per step
   wire [31:0] prob4;
-  xprob4 u_xprob (.e(vs_data[32*cn +: 32]), .r(pcpi_rs1), .p(prob4));
+  xprob4 u_xprob (.e(vs_data[32*cn +: 32]), .r(rs1v), .p(prob4));
 
   // EXEC result assembly
   reg  [127:0] xres;
@@ -261,14 +273,14 @@ module xtc_coproc (
     endcase
   end
   always @(posedge clk) begin
-    if (state == EXEC) begin
+    if (st == EXEC) begin
       if (xop == 2'd1) begin
         if (rp_v) xres[32*k + 8*rp_i +: 8] <= rp_y;
       end else
         xres <= exec_wdata;
     end
   end
-  assign exec_done = (state == EXEC) && exec_wr;
+  assign exec_done = (st == EXEC) && exec_wr;
 
   // result MUX (one-hot selects)
   wire [127:0] vec_res = ({128{is_xbc  }} & xbc_data)
@@ -286,7 +298,7 @@ module xtc_coproc (
   reg  [127:0] vreg_wdata;
   always @(*) begin
     vreg_we = 1'b0;  vreg_wdata = vec_res;
-    if (state == MEM)            begin vreg_we = 1'b1; vreg_wdata = dtcm_b_rdata; end
+    if (st == MEM)            begin vreg_we = 1'b1; vreg_wdata = dtcm_b_rdata; end
     else if (exec_done)          begin vreg_we = 1'b1; vreg_wdata = exec_wdata;   end
     else if (accept && wr_vec1)  vreg_we = 1'b1;
   end
@@ -298,21 +310,21 @@ module xtc_coproc (
   wire        rcp_done, sqrt_done;
   wire [31:0] rcp_y, sqrt_y;
   xrcp   u_xrcp  (.clk(clk), .rst_n(rst_n), .start(accept && is_xrcp),
-                  .x(pcpi_rs1), .done(rcp_done), .y(rcp_y));
+                  .x(rs1v), .done(rcp_done), .y(rcp_y));
   xisqrt u_xisqrt(.clk(clk), .rst_n(rst_n), .start(accept && is_xisqrt),
-                  .x(pcpi_rs1), .done(sqrt_done), .y(sqrt_y));
-  assign it_done = (state == ITER) && (rcp_done || sqrt_done);
+                  .x(rs1v), .done(sqrt_done), .y(sqrt_y));
+  assign it_done = (st == ITER) && (rcp_done || sqrt_done);
 
   // engine
   wire         e_req, e_we, e_done, e_busy;
   wire [31:0]  e_addr, e_result;
   wire [127:0] e_wdata;
   wire [15:0]  e_wmask;
-`ifndef XTC_NO_ENGINE
+`ifndef XTC_NO_OPT2
   xe_engine u_eng (
     .clk(clk), .rst_n(rst_n),
     .cfg_w(accept && is_xecfg), .cfg_q(accept && is_xeq), .go(accept && is_xego),
-    .a(pcpi_rs1), .b(pcpi_rs2), .busy(e_busy), .done(e_done), .result(e_result),
+    .a(rs1v), .b(rs2v), .busy(e_busy), .done(e_done), .result(e_result),
     .x_idx(eng_xidx), .x_data(rd_a),
     .m_req(e_req), .m_we(e_we), .m_addr(e_addr), .m_wdata(e_wdata), .m_wmask(e_wmask),
     .m_rdata(dtcm_b_rdata));
@@ -327,6 +339,7 @@ module xtc_coproc (
   reg [31:0] rd_q;
   reg        wr_q, tr_q;
   reg [3:0]  tr_idx_q;
+  reg [127:0] tr_data_q;
   always @(posedge clk) begin
     if (accept) begin
       rd_q <= sc_res;  wr_q <= wr_sc;  tr_q <= wr_vec;  tr_idx_q <= vd;
@@ -334,26 +347,31 @@ module xtc_coproc (
       rd_q <= rcp_done ? rcp_y : sqrt_y;
     else if (eng_done)
       rd_q <= e_result;
+    if (vreg_we) tr_data_q <= vreg_wdata;
   end
 
   // DTCM port B: XLD/XST on accept, else engine
   wire s_req = accept && (is_xld || is_xst);
   assign dtcm_b_req   = eng_on ? e_req   : s_req;
   assign dtcm_b_we    = eng_on ? e_we    : (accept && is_xst);
-  assign dtcm_b_addr  = eng_on ? e_addr  : ((pcpi_rs1 + pcpi_rs2) & 32'hFFFF_FFF0);
+  assign dtcm_b_addr  = eng_on ? e_addr  : ((rs1v + rs2v) & 32'hFFFF_FFF0);
   assign dtcm_b_wdata = eng_on ? e_wdata : vs_data;
   assign dtcm_b_wmask = eng_on ? e_wmask : 16'hFFFF;
 
-  assign pcpi_ready = (state == RESP);
+  assign pcpi_ready = (st == RESP);
   assign pcpi_wr    = pcpi_ready && wr_q;
   assign pcpi_rd    = rd_q;
-  assign pcpi_wait  = (state == ITER) || (state == EXEC) || (state == ENG);
+  assign pcpi_wait  = (st == ITER) || (st == EXEC) || (st == ENG);
 
   assign trace_vd_valid = pcpi_ready && tr_q;
   assign trace_vd_idx   = tr_idx_q;
+`ifndef XTC_NO_OPT4
+  assign trace_vd_data  = tr_data_q;           // register, no 16:1 mux on the output
+`else
   assign trace_vd_data  = vreg[tr_idx_q];
+`endif
 
   /* verilator lint_off UNUSEDSIGNAL */
-  wire unused = &{1'b0, pcpi_rs2[31:6], e_busy, rs1_f[4], dp_j, rp_i};
+  wire unused = &{1'b0, rs2v[31:6], e_busy, rs1_f[4], dp_j, rp_i};
   /* verilator lint_on UNUSEDSIGNAL */
 endmodule

@@ -24,7 +24,7 @@ void k_matvec(const int8_t *x, int n_in, const int8_t *w, int n_out,
 #include "xtc_util.h"
 #if XE_ON
 #include "xe.h"
-// ENGINE: one XE.GO per matvec
+// engine: one XE.GO per matvec
 void matvec_xtc(const int8_t *x, int n_in, const int8_t *w, int n_out,
                 const rq_t *rq, uint32_t r, int relu, int8_t *y) {
     xe_matvec(x, n_in, w, n_out, rq, r, relu ? XE_RELU : 0, y);

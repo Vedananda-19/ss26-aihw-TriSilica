@@ -1,5 +1,5 @@
 /* verilator lint_off DECLFILENAME */
-// Pipelined arithmetic (feature PIPE / ENGINE): fixed latency, a new input every cycle.
+// Pipelined arithmetic (optimizations 1 and 2): fixed latency, a new input every cycle.
 
 // 32x32 multiply, 2 cycles: four 17x17 partial products, then their sum
 module mul32_pipe #(parameter SIGNED = 1) (

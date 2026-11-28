@@ -24,7 +24,7 @@ void k_softmax(const int8_t *s, int t, const uint8_t *exp_lut, int8_t *p) {
 }
 #elif XSMX_ON
 #include "xe.h"
-// SOFTMAX: V0..V3 scores, V4..V7 exp (XEXPM), XPROB -> p
+// softmax instructions: V0..V3 scores, V4..V7 exp (XEXPM), XPROB -> p
 void k_softmax(const int8_t *s, int t, const uint8_t *exp_lut, int8_t *p) {
     (void)exp_lut;
     prof(PROF_SOFTMAX);

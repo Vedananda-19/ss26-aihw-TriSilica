@@ -6,12 +6,12 @@
 #include <stdint.h>
 
 // Phase 2 switches (FEATURES.md)
-#if defined(USE_XTC) && USE_XTC && !defined(XTC_NO_ENGINE)
+#if defined(USE_XTC) && USE_XTC && !defined(XTC_NO_OPT2)
 #define XE_ON 1
 #else
 #define XE_ON 0
 #endif
-#if defined(USE_XTC) && USE_XTC && !defined(XTC_NO_SOFTMAX)
+#if defined(USE_XTC) && USE_XTC && !defined(XTC_NO_OPT3)
 #define XSMX_ON 1
 #else
 #define XSMX_ON 0
