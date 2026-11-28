@@ -58,12 +58,8 @@ static inline void xe_matvec(const int8_t *x, int n_in, const int8_t *w, int n_o
     (void)XE_GO(y, XE_SHAPE(n_out, n_in / 16, 0) | flags);
 }
 
-// softmax helpers
-//   XEXPM vd, vs, m, n : vd.b[i] = i < n ? EXP_LUT[clamp(m - vs.b[i])] : 0
+// softmax probability instruction
 //   XPROB vd, vs, r    : vd.b[i] = min(127, (u8(vs.b[i]) * r + 2^23) >> 24)
-#define XEXPM(vd, vs, m, n)                                                        \
-    __asm__ volatile(".insn r 0x7B, 0, %1, x%0, %2, %3"                            \
-                     : : "i"(vd), "i"(vs), "r"((int32_t)(m)), "r"((uint32_t)(n)))
 #define XPROB(vd, vs, r)                                                           \
     __asm__ volatile(".insn r 0x7B, 1, %1, x%0, %2, x0"                            \
                      : : "i"(vd), "i"(vs), "r"((uint32_t)(r)))

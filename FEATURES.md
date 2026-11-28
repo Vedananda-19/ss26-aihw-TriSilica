@@ -63,7 +63,9 @@ whenever `DEFINES` change, so a switched-off build never runs stale firmware.
 |---|---|---|---|---|
 | all optimizations off | 15,923,782 | ~49.6 ns | ~790 ms | 0 |
 | 1 + 2 + 3 | 1,345,283 | 54.2 ns | 73.0 ms | 24.1 |
-| 1 + 2 + 3 + 4 | 1,345,283 | 17.2 ns | 23.1 ms | 39.4 |
+| 1 + 2 + 3 + 4 | 1,345,283 | 17.2 ns | 27.5 ms | 39.4 |
 
 CUSTOM-0 and CUSTOM-1 keep the exact semantics of `docs/ISA_SPEC.md` in every
 configuration; only cycle counts change.
+
+

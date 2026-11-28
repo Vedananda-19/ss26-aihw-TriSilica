@@ -116,10 +116,9 @@ module xtc_coproc (
   wire unused_c2 = is_c2;
 `endif
 `ifndef XTC_NO_OPT3
-  wire is_xexpm  = is_c3 && funct3 == 3'd0 && vd_ok && funct7[6:4] == 3'd0;
   wire is_xprob  = is_c3 && funct3 == 3'd1 && vd_ok && funct7[6:4] == 3'd0 && rs2_f == 5'd0;
 `else
-  wire is_xexpm  = 1'b0, is_xprob = 1'b0;
+  wire is_xprob  = 1'b0;
   wire unused_c3 = is_c3;
 `endif
 `ifndef XTC_NO_OPT1
@@ -130,9 +129,9 @@ module xtc_coproc (
 
   wire legal   = is_xld | is_xbc | is_xmac4 | is_xadd | is_xrq | is_xexp
                | is_xst | is_xmv | is_xmax | is_xsum | is_xrcp | is_xisqrt
-               | is_xecfg | is_xeq | is_xego | is_xexpm | is_xprob;
+               | is_xecfg | is_xeq | is_xego | is_xprob;
   wire is_exec = (pipe_on && (is_xmac4 | is_xrq)) | is_xprob;      // multi-cycle vector ops
-  wire wr_vec1 = is_xbc | is_xadd | is_xexp | is_xexpm
+  wire wr_vec1 = is_xbc | is_xadd | is_xexp
                | (!pipe_on && (is_xmac4 | is_xrq));                // vd written on accept
   wire wr_vec  = wr_vec1 | is_exec | is_xld;
   wire wr_sc   = is_xmv | is_xmax | is_xsum | is_xrcp | is_xisqrt | is_xego;
@@ -201,14 +200,6 @@ module xtc_coproc (
   xexp   u_xexp (.v(vs_data), .m(rs1v), .out(exp_out));
   xmax   u_xmax (.v(vs_data), .s(rs1v), .out(max_out));
   xsum   u_xsum (.v(vs_data), .s(rs1v), .out(sum_out));
-
-  // XEXPM: lanes >= rs2 are 0
-  reg [127:0] expm_out;
-  integer li;
-  always @(*) begin
-    for (li = 0; li < 16; li = li + 1)
-      expm_out[8*li +: 8] = (rs2v > li) ? exp_out[8*li +: 8] : 8'd0;
-  end
 
   wire [127:0] xbc_data = {4{rs1v}};
   wire [31:0]  xmv_word = vs_data[32*k +: 32];
@@ -286,7 +277,6 @@ module xtc_coproc (
   wire [127:0] vec_res = ({128{is_xbc  }} & xbc_data)
                        | ({128{is_xadd }} & add_out)
                        | ({128{is_xexp }} & exp_out)
-                       | ({128{is_xexpm}} & expm_out)
                        | ({128{is_xmac4}} & mac1_out)
                        | ({128{is_xrq  }} & rq1_out);
   wire [31:0]  sc_res  = ({32{is_xmv }} & xmv_word)
