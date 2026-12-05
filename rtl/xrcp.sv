@@ -1,7 +1,7 @@
-// XRCP: y = floor(2^31 / x), x = 0 -> 0xFFFFFFFF. Restoring division, 1 bit/cycle, 32 cycles.
+// XRCP: y = floor(2^31 / x), x = 0 -> 0xFFFFFFFF. Restoring division, 1 bit/cycle, 32 cycles
 module xrcp (
   input  wire        clk,
-  input  wire        rst_n,
+  input  wire        rst_n
   input  wire        start,
   input  wire [31:0] x,
   output reg         done,
