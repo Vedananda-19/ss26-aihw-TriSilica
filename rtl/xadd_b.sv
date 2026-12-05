@@ -1,4 +1,4 @@
-// XADD.B: out.b[i] = sat8(a.b[i] + b.b[i]), 16 lanes
+// XADD.B: out.b[i] = sat8(a.b[i] + b.b[i])
 module xadd_b (
   input  wire [127:0] a,
   input  wire [127:0] b,
