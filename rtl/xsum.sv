@@ -1,4 +1,4 @@
-// XSUM: out = s + sum of u8(v.b[i]), mod 2^32
+// XSUM: out = s + sum of u8(v.b[i]), mod 2^3
 module xsum (
   input  wire [127:0] v,
   input  wire [31:0]  s,
