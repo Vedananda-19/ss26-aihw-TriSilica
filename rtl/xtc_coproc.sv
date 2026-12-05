@@ -1,4 +1,4 @@
-// Xtc coprocessor (PCPI). Phase 2 optimizations 1-4: see FEATURES.md.
+// Xtc coprocessor (PCPI). Phase 2 optimizations 1-4: see FEATURES.md
 //
 // ---------------------------------------------------------------------------
 // PCPI handshake (PicoRV32 "Pico Co-Processor Interface")
