@@ -10,7 +10,7 @@
 
 // ITCM: 64 KB, one 32-bit port with byte strobes. Holds code and read-only data.
 module itcm #(
-  parameter int WORDS = 16384               // 64 KB / 4
+  parameter int WORDS = 16384               
 ) (
   input  logic        clk,
   input  logic        en,
