@@ -1,4 +1,4 @@
-// XEXP: out.b[i] = EXP_LUT[clamp(m - v.b[i], 0, 255)], unsigned bytes
+// XEXP: out.b[i] = EXP_LUT[clamp(m - v.b[i], 0, 255)], unsigned byte
 module xexp (
   input  wire [127:0] v,
   input  wire [31:0]  m,
