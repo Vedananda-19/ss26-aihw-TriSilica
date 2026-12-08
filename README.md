@@ -1,4 +1,4 @@
-# TENSOR-CORE: build a tensor coprocessor for a tiny GPT
+# TENSOR-CORE: build a tensor coprocessor for a tiny GPT 
 
 
 **Problem Statement in brief : [Problem statements_Hardware_forAI.pdf](https://github.com/user-attachments/files/35512546/Problem.statements_Hardware_forAI.pdf)**
